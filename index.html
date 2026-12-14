@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Result Board</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+    body { background: #f2f4f7; color: #111; padding-bottom: 40px; }
+
+    /* উপরের নেভিগেশন বার */
+    .topbar {
+      background: #0b0e11; color: #fff; padding: 10px 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 14px; font-weight: bold;
+    }
+    .topbar span { cursor: pointer; }
+
+    .container { max-width: 540px; margin: 12px auto; padding: 0 10px; }
+
+    /* বোর্ড কার্ড ডিজাইন */
+    .board {
+      background: #fff; border: 1px solid #888; border-radius: 4px;
+      overflow: hidden; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .board-date {
+      background: #232b35; color: #fff; text-align: center;
+      padding: 8px; font-size: 18px; font-weight: bold;
+    }
+    .board.old .board-date {
+      background: #d9dee4; color: #222; font-size: 15px; padding: 6px;
+    }
+
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; }
+    th, td { border: 1px solid #b5bcc4; padding: 7px 2px; }
+
+    /* ১ থেকে ৮ হেডার */
+    .slot-head th { background: #343e4b; color: #fff; font-size: 13px; padding: 5px 0; }
+    .board.old .slot-head { display: none; }
+
+    /* উপরের ৩ সংখ্যার সারি */
+    .top-row td { font-size: 15px; font-weight: bold; color: #111; height: 42px; background: #fff; }
+    .next-badge { color: #1a73e8; font-size: 13px; line-height: 1.2; }
+
+    /* নিচের ১ সংখ্যার সারি */
+    .bottom-row td { font-size: 17px; font-weight: bold; background: #fff9d6; color: #000; height: 36px; }
+
+    /* নোটিশ বক্স */
+    .notice-box {
+      background: #fff; border-radius: 8px; padding: 12px 10px;
+      text-align: center; margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1); font-size: 13px; line-height: 1.6;
+    }
+    .notice-box .warn { font-weight: bold; color: #222; }
+    .notice-box .sub { color: #d93025; font-weight: bold; }
+    .notice-box .live { font-weight: bold; color: #111; }
+
+    /* কন্ট্রোল ও সার্চ বার */
+    .controls { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .refresh-btn {
+      background: #c80000; color: #fff; border: none; padding: 9px 26px;
+      font-size: 15px; font-weight: bold; border-radius: 5px; cursor: pointer;
+    }
+    .refresh-btn:active { opacity: 0.85; }
+
+    .search-box {
+      width: 100%; padding: 9px 12px; border: 1px solid #bbb;
+      border-radius: 6px; font-size: 14px; background: #fff;
+    }
+    .status { text-align: center; font-size: 13px; color: #555; margin: 10px 0; }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <span>👉 Tips</span>
+    <span onclick="document.getElementById('searchInput').focus()">Old Result ▾</span>
+    <span onclick="loadData()">Reload ↻</span>
+  </div>
+
+  <div class="container">
+    <!-- আজকের লাইভ বোর্ড -->
+    <div id="todayBoard"></div>
+
+    <!-- নোটিশ সেকশন -->
+    <div class="notice-box">
+      <div class="warn">⚠️ সতর্কতা – কোনো কিছুর জন্য কাউকে টাকা দেবেন না</div>
+      <div class="sub">🚫 শুধুমাত্র তথ্য দেখার বোর্ড 🚫</div>
+      <div class="live">👉 লাইভ আপডেট বোর্ড 👈</div>
+    </div>
+
+    <!-- রিফ্রেশ ও সার্চ -->
+    <div class="controls">
+      <button class="refresh-btn" onclick="loadData()">Refresh</button>
+      <input type="text" id="searchInput" class="search-box" placeholder="তারিখ (যেমন: 11 December) বা নম্বর লিখে খুঁজুন..." oninput="filterBoards()" />
+    </div>
+
+    <div id="statusMsg" class="status">লোড হচ্ছে...</div>
+
+    <!-- পুরনো দিনের বোর্ডসমূহ -->
+    <div id="oldBoards"></div>
+  </div>
+
+  <script>
+    // এখানে আপনার Google Sheet-এর Publish করা CSV লিংকটি বসাবেন
+    const SHEET_CSV_URL = "YOUR_GOOGLE_SHEET_CSV_LINK_HERE";
+
+    let allRows = [];
+
+    // নমুনা ডাটা (যতক্ষণ না আপনি নিজের Google Sheet লিংক বসাচ্ছেন)
+    const demoData = [
+      { date: "12 December 2026", t: ["230","590","269","780","467","","",""], b: ["5","4","7","5","7","","",""] },
+      { date: "11 December 2026", t: ["368","168","269","149","127","260","470","225"], b: ["7","5","7","4","0","8","1","9"] },
+      { date: "10 December 2026", t: ["178","149","359","278","599","126","990","470"], b: ["6","4","7","7","3","9","8","1"] },
+      { date: "09 December 2026", t: ["590","478","257","300","170","566","148","290"], b: ["4","9","4","3","8","7","3","1"] }
+    ];
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/);
+      const result = [];
+      // প্রথম সারি (হেডার) বাদ দিয়ে পরের সারিগুলো পড়া
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(",").map(c => c.replace(/^"|"$/g, "").trim());
+        if (!cols[0]) continue;
+        const t = [], b = [];
+        for (let s = 0; s < 8; s++) {
+          t.push(cols[1 + s * 2] || "");
+          b.push(cols[2 + s * 2] || "");
+        }
+        result.push({ date: cols[0], t, b });
+      }
+      return result;
+    }
+
+    function createBoardHTML(row, isToday) {
+      const firstEmpty = row.t.findIndex(val => val === "");
+      let topCells = "", bottomCells = "";
+
+      for (let i = 0; i < 8; i++) {
+        if (row.t[i]) {
+          topCells += `<td>${row.t[i]}</td>`;
+        } else if (isToday && i === firstEmpty) {
+          topCells += `<td class="next-badge">New<br>Next</td>`;
+        } else {
+          topCells += `<td>-</td>`;
+        }
+        bottomCells += `<td>${row.b[i] ? row.b[i] : "-"}</td>`;
+      }
+
+      return `
+        <div class="board ${isToday ? 'today' : 'old'}" data-search="${row.date.toLowerCase()} ${row.t.join(' ')} ${row.b.join(' ')}">
+          <div class="board-date">${row.date}</div>
+          <table>
+            <tr class="slot-head">
+              <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th>
+            </tr>
+            <tr class="top-row">${topCells}</tr>
+            <tr class="bottom-row">${bottomCells}</tr>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderBoards(rows) {
+      const todayEl = document.getElementById("todayBoard");
+      const oldEl = document.getElementById("oldBoards");
+      if (!rows.length) {
+        todayEl.innerHTML = "";
+        oldEl.innerHTML = "<p class='status'>কোনো তথ্য পাওয়া যায়নি।</p>";
+        return;
+      }
+      todayEl.innerHTML = createBoardHTML(rows[0], true);
+      oldEl.innerHTML = rows.slice(1).map(r => createBoardHTML(r, false)).join("");
+    }
+
+    function filterBoards() {
+      const q = document.getElementById("searchInput").value.toLowerCase().trim();
+      const boards = document.querySelectorAll("#oldBoards .board");
+      boards.forEach(b => {
+        const text = b.getAttribute("data-search");
+        b.style.display = text.includes(q) ? "block" : "none";
+      });
+    }
+
+    async function loadData() {
+      const status = document.getElementById("statusMsg");
+      if (SHEET_CSV_URL === "YOUR_GOOGLE_SHEET_CSV_LINK_HERE") {
+        allRows = demoData;
+        renderBoards(allRows);
+        status.textContent = "ডেমো ডাটা দেখানো হচ্ছে (আপনার Google Sheet লিংক যুক্ত করুন)";
+        return;
+      }
+      status.textContent = "আপডেট চেক করা হচ্ছে...";
+      try {
+        // ক্যাশ এড়াতে টাইমস্ট্যাম্প যোগ করা হয়েছে যাতে রিফ্রেশ করলেই নতুন নম্বর আসে
+        const res = await fetch(SHEET_CSV_URL + "&t=" + Date.now());
+        const csvText = await res.text();
+        allRows = parseCSV(csvText);
+        renderBoards(allRows);
+        status.textContent = "সর্বশেষ আপডেট: " + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = "ডাটা লোড করতে সমস্যা হয়েছে। ইন্টারনেট বা শীট লিংক চেক করুন।";
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
